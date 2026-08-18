@@ -1,0 +1,109 @@
+# cl-openwiki
+
+A self-maintaining wiki for your codebase, written by Claude Code.
+
+cl-openwiki is a port of [OpenWiki](https://github.com/langchain-ai/openwiki) that
+replaces the DeepAgents model runtime with the Claude Code CLI. The agent loop and
+model access belong to Claude Code, so a run uses whatever that CLI is already
+signed in with — including a Claude subscription. Everything around the loop is
+OpenWiki's: its prompts, its verification sub-agents, its write boundary, and its
+deterministic OKF, Mermaid, and link passes.
+
+|               | OpenWiki                               | cl-openwiki                           |
+| ------------- | -------------------------------------- | ------------------------------------- |
+| Agent runtime | DeepAgents + LangChain                 | Claude Code (Agent SDK)               |
+| Model access  | 12 provider integrations, own API keys | Claude Code's own sign-in             |
+| Prompts       | `src/agent/prompts/`                   | the same files, vendored              |
+| Sub-agents    | skeleton critic, wiki QA               | the same three, as Claude Code agents |
+| Output        | OKF v0.2 under `openwiki/`             | identical                             |
+| Visualizer    | `openwiki visualize`                   | `cl-openwiki visualize`               |
+
+## Install
+
+```sh
+npm install -g cl-openwiki
+```
+
+Sign in to Claude Code once, if you have not already:
+
+```sh
+claude
+```
+
+## Use
+
+```sh
+cl-openwiki --init        # generate the wiki for this repository
+cl-openwiki --update      # refresh it after changes
+cl-openwiki visualize     # explore it as a node graph
+```
+
+Run `cl-openwiki --help` for the full surface.
+
+## Authentication
+
+cl-openwiki spawns the Claude Code CLI, which carries its own authentication. To
+keep a subscription from being silently bypassed, the run removes
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`,
+`CLAUDE_CODE_USE_BEDROCK`, and `CLAUDE_CODE_USE_VERTEX` from the spawned
+process's environment. Set `CL_OPENWIKI_ALLOW_API_KEY=true` to keep whatever the
+shell provides instead.
+
+## What a run does
+
+1. Migrates the existing wiki to valid OKF front matter.
+2. Snapshots the wiki so provenance is stamped only on pages that really change.
+3. Runs Claude Code with OpenWiki's system and user prompt for the command and mode.
+4. Bounds every tool call: paths stay inside the run root, repository runs write
+   only under `openwiki/`, and `.openwikiignore` denies reads and writes.
+5. Stamps `generated` provenance, degrades unparseable Mermaid fences, rebuilds
+   the indexes, and marks broken internal links in place.
+6. Records the run in `openwiki/.last-update.json`.
+
+Steps 1, 2, 5, and 6 are code-owned, not model-owned, exactly as upstream.
+
+## Isolation
+
+A run passes `settingSources: []`, so it does not inherit your `CLAUDE.md`,
+project settings, or personal agents. A documentation run is driven entirely by
+the prompts cl-openwiki assembles, which keeps results reproducible across
+machines. Bundled skills are delivered through a generated plugin under
+`~/.cl-openwiki/plugin`, so a run never writes into your project or your
+`~/.claude` configuration.
+
+## Differences from OpenWiki
+
+Ported and behaviourally equivalent:
+
+- `--init`, `--update`, chat, `--print`, `--language`, `--mode`, `--dry-run`
+- OKF v0.2 front matter, index synchronization, Mermaid validation, link validation
+- The update no-op skip, `.openwikiignore`, `openwiki/INSTRUCTIONS.md`
+- The skeleton critic and the two wiki-QA sub-agents
+- `visualize`, including `--export`
+
+Not ported:
+
+- **Connectors and ingestion** (Gmail, Slack, Notion, X, web search, Custom MCP)
+  and the `auth`, `ingest`, `cron`, and `ngrok` commands. Personal mode still
+  runs, over files already present in `~/.cl-openwiki/wiki`; the run tells the
+  agent the connector tools are absent so it does not try to call them.
+- **The Ink terminal UI.** Chat is a plain readline loop instead: a bare
+  `cl-openwiki` on a terminal starts one, and each turn continues the same
+  Claude Code session. There is no panel layout, slash-command menu, or
+  in-session model switcher.
+- **Telemetry.** cl-openwiki sends nothing anywhere.
+- **Provider selection.** Model choice is `--model <alias|id>`, resolved by
+  Claude Code against the signed-in account.
+
+## Keeping the port in sync
+
+Files under `src/agent/prompts/`, `src/okf/`, `src/mermaid/`, `src/visualize/`,
+`src/wiki/link-validator.ts`, `src/agent/openwiki-ignore.ts`,
+`src/agent/skeleton_critic.ts`, and `src/agent/wiki_qa_subagents.ts` are vendored
+from OpenWiki with only import rewrites. Re-syncing is a copy plus the import
+fix. Every runtime difference lives in `src/agent/adapt.ts`, which rewrites
+DeepAgents tool names and virtual filesystem paths into Claude Code's real ones.
+
+## License
+
+MIT, matching OpenWiki.
