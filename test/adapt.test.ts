@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { adaptPrompt, adaptToolNames } from "../src/agent/adapt.js";
+import {
+  adaptCliNames,
+  adaptPrompt,
+  adaptToolNames,
+} from "../src/agent/adapt.js";
 import { CODE_SYSTEM_PROMPTS } from "../src/agent/prompts/code.js";
 import { PERSONAL_SYSTEM_PROMPTS } from "../src/agent/prompts/personal.js";
 
@@ -42,5 +46,49 @@ describe("adaptPrompt", () => {
     for (const prompt of [repository, personal]) {
       expect(prompt).not.toMatch(/\b(write_file|edit_file|read_file)\b/u);
     }
+  });
+});
+
+describe("adaptCliNames", () => {
+  it("renames backticked upstream commands", () => {
+    expect(adaptCliNames("run `openwiki --init` first")).toBe(
+      "run `cl-openwiki --init` first",
+    );
+    expect(adaptCliNames("`openwiki` opens the chat")).toBe(
+      "`cl-openwiki` opens the chat",
+    );
+  });
+
+  it("names the shipped CLI in prose", () => {
+    expect(adaptCliNames("OpenWiki CLI reference:")).toBe(
+      "cl-openwiki CLI reference:",
+    );
+  });
+
+  it("leaves on-disk names alone", () => {
+    const paths =
+      "docs live under openwiki/, .openwikiignore denies reads, and openwiki_translation_pending is a marker";
+    expect(adaptCliNames(paths)).toBe(paths);
+  });
+});
+
+describe("CLI references in adapted prompts", () => {
+  const adapted = [
+    adaptPrompt(CODE_SYSTEM_PROMPTS.chat, "repository"),
+    adaptPrompt(CODE_SYSTEM_PROMPTS.init, "repository"),
+    adaptPrompt(CODE_SYSTEM_PROMPTS.update, "repository"),
+    adaptPrompt(PERSONAL_SYSTEM_PROMPTS.chat, "local-wiki"),
+    adaptPrompt(PERSONAL_SYSTEM_PROMPTS.init, "local-wiki"),
+    adaptPrompt(PERSONAL_SYSTEM_PROMPTS.update, "local-wiki"),
+  ];
+
+  it("never tells the user to run a command that does not exist", () => {
+    for (const prompt of adapted) {
+      expect(prompt).not.toMatch(/`openwiki(?=[\s`-])/u);
+    }
+  });
+
+  it("keeps the openwiki directory name", () => {
+    expect(adapted[1]).toContain("openwiki/");
   });
 });

@@ -19,6 +19,7 @@ import { createToolGuard } from "./guard.js";
 import { OpenWikiIgnore } from "./openwiki-ignore.js";
 import { createSystemPrompt, createUserPrompt } from "./prompt.js";
 import { createSubagents } from "./subagents.js";
+import { ALLOWED_TOOLS, DEFAULT_MODEL } from "./tools.js";
 import {
   createRunContext,
   getUpdateNoopStatus,
@@ -26,28 +27,6 @@ import {
   removeTemporaryPlanFile,
   shouldCheckUpdateNoop,
 } from "./utils.js";
-
-/** Default model alias. Resolved by Claude Code against the active account. */
-const DEFAULT_MODEL = "opus";
-
-/**
- * Tools the wiki agent may use.
- *
- * Deliberately narrow: everything the OpenWiki prompts ask for, and nothing
- * that would let a documentation run reach the network or the user's other
- * projects. Writes are bounded further by {@link createToolGuard}.
- */
-const ALLOWED_TOOLS = [
-  "Read",
-  "Write",
-  "Edit",
-  "Glob",
-  "Grep",
-  "Bash",
-  "Task",
-  "TodoWrite",
-  "Skill",
-];
 
 /**
  * Runs one cl-openwiki documentation run through Claude Code.

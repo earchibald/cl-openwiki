@@ -57,6 +57,22 @@ const RUNTIME_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 
 /**
+ * References to the upstream `openwiki` binary, which is not what ships here.
+ *
+ * The vendored prompts document upstream's CLI by name, so an unadapted run
+ * tells the user to type `openwiki --init` — a command that does not exist on
+ * a cl-openwiki install. Only command position is rewritten: the `openwiki/`
+ * directory, `.openwikiignore`, and the `openwiki_` front-matter prefix are
+ * real on-disk names and must survive untouched.
+ */
+const CLI_NAMES: ReadonlyArray<readonly [RegExp, string]> = [
+  // Backticked command invocations: `openwiki --init`, `openwiki personal`.
+  [/`openwiki(?=[\s`-])/gu, "`cl-openwiki"],
+  // Prose that names the CLI itself rather than the upstream project.
+  [/\bOpenWiki CLI\b/gu, "cl-openwiki CLI"],
+];
+
+/**
  * Statements about DeepAgents path handling that are wrong under Claude Code.
  *
  * Each is replaced with the equivalent rule for real paths. Matching is on the
@@ -106,6 +122,7 @@ export function adaptPrompt(
 
   adapted = adaptPaths(adapted, outputMode);
   adapted = adaptToolNames(adapted);
+  adapted = adaptCliNames(adapted);
 
   return tidy(adapted);
 }
@@ -116,6 +133,17 @@ export function adaptToolNames(text: string): string {
 
   for (const [from, to] of TOOL_NAMES) {
     adapted = adapted.replace(new RegExp(`\\b${from}\\b`, "gu"), to);
+  }
+
+  return adapted;
+}
+
+/** Rewrites upstream `openwiki` command references to the shipped binary. */
+export function adaptCliNames(text: string): string {
+  let adapted = text;
+
+  for (const [pattern, replacement] of CLI_NAMES) {
+    adapted = adapted.replace(pattern, replacement);
   }
 
   return adapted;

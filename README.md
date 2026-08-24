@@ -49,6 +49,18 @@ keep a subscription from being silently bypassed, the run removes
 process's environment. Set `CL_OPENWIKI_ALLOW_API_KEY=true` to keep whatever the
 shell provides instead.
 
+## Chat
+
+`cl-openwiki` with no command opens an interactive chat about the wiki. That
+chat is the Claude Code CLI itself, started with cl-openwiki's prompts,
+sub-agents, skills, and write boundary, so it has that program's editor,
+history, resume, and slash commands. `init` and `update` are batch runs and
+drive the Agent SDK instead.
+
+The write boundary holds in both. In a chat it is registered as a PreToolUse
+hook that re-enters this package, so a refusal is enforced rather than
+requested. Set `CL_OPENWIKI_CLAUDE_PATH` if `claude` is not on your PATH.
+
 ## What a run does
 
 1. Migrates the existing wiki to valid OKF front matter.
@@ -68,7 +80,7 @@ A run passes `settingSources: []`, so it does not inherit your `CLAUDE.md`,
 project settings, or personal agents. A documentation run is driven entirely by
 the prompts cl-openwiki assembles, which keeps results reproducible across
 machines. Bundled skills are delivered through a generated plugin under
-`~/.cl-openwiki/plugin`, so a run never writes into your project or your
+`~/.openwiki/plugin`, so a run never writes into your project or your
 `~/.claude` configuration.
 
 ## Differences from OpenWiki
@@ -85,7 +97,7 @@ Not ported:
 
 - **Connectors and ingestion** (Gmail, Slack, Notion, X, web search, Custom MCP)
   and the `auth`, `ingest`, `cron`, and `ngrok` commands. Personal mode still
-  runs, over files already present in `~/.cl-openwiki/wiki`; the run tells the
+  runs, over files already present in `~/.openwiki/wiki`; the run tells the
   agent the connector tools are absent so it does not try to call them.
 - **The Ink terminal UI.** Chat is a plain readline loop instead: a bare
   `cl-openwiki` on a terminal starts one, and each turn continues the same

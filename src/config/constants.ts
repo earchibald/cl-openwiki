@@ -10,8 +10,15 @@ export const UPDATE_METADATA_PATH = `${OPEN_WIKI_DIR}/.last-update.json`;
 /** Optional per-wiki steering file read as the run's wiki goal. */
 export const REPOSITORY_INSTRUCTIONS_FILE = "INSTRUCTIONS.md";
 
-/** cl-openwiki's own state directory. Kept separate from `~/.openwiki`. */
-export const clOpenWikiHomeDir = path.join(os.homedir(), ".cl-openwiki");
+/**
+ * cl-openwiki's own state directory.
+ *
+ * Shared with upstream OpenWiki on purpose: the personal wiki, the run's
+ * steering file, and the generated plugin all live here, so a wiki written by
+ * either producer is the same wiki. Provenance still records which one wrote a
+ * page, through `CL_OPENWIKI_PRODUCER_ACTOR`.
+ */
+export const clOpenWikiHomeDir = path.join(os.homedir(), ".openwiki");
 
 /** Where the personal-mode wiki lives. */
 export const localWikiDir = path.join(clOpenWikiHomeDir, "wiki");

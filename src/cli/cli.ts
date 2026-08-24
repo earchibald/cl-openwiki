@@ -5,6 +5,11 @@ import { localWikiDir, OPEN_WIKI_DIR } from "../config/constants.js";
 import { ensureHome } from "../config/home.js";
 import type { OpenWikiRunEvent } from "../types.js";
 import { runChat } from "./chat.js";
+import {
+  GUARD_HOOK_COMMAND,
+  readStdin,
+  runGuardHook,
+} from "../agent/guard-hook.js";
 import { CL_OPENWIKI_VERSION } from "../version.js";
 import { exportStaticVisualizer } from "../visualize/static-export.js";
 import { runVisualizeServer } from "../visualize/server.js";
@@ -16,7 +21,18 @@ import {
 } from "./commands.js";
 
 async function main(): Promise<number> {
-  const parsed = parseCommand(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+
+  // An internal subcommand, not part of the CLI surface: an interactive chat
+  // registers it as Claude Code's PreToolUse hook, so the write boundary holds
+  // in a session this process does not drive. See `src/agent/guard-hook.ts`.
+  if (argv[0] === GUARD_HOOK_COMMAND) {
+    const decision = await runGuardHook(argv.slice(1), await readStdin());
+    process.stdout.write(`${JSON.stringify(decision)}\n`);
+    return 0;
+  }
+
+  const parsed = parseCommand(argv);
 
   switch (parsed.kind) {
     case "help":

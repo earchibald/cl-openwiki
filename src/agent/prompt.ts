@@ -87,6 +87,28 @@ export function createUserPrompt(
   );
 }
 
+/**
+ * The standing context an interactive chat needs in its system prompt.
+ *
+ * A batch run gets the wiki goal, the last-update record, and the runtime root
+ * through its user prompt, which the run assembles once. A chat has no such
+ * prompt — the user writes every turn — so the same facts are stated up front
+ * and stay true for the whole session.
+ */
+export function createChatContext(
+  context: RunContext,
+  outputMode: OpenWikiOutputMode,
+  runtimeRoot: string,
+): string {
+  return `Wiki goal:
+${context.wikiGoal?.trim() || "(not provided)"}
+
+Last update:
+${formatLastUpdate(context.lastUpdate)}
+
+${formatRuntimeContext(runtimeRoot, outputMode)}`;
+}
+
 export function formatRuntimeRootInstruction(
   outputMode: OpenWikiOutputMode,
 ): string {

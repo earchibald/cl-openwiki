@@ -213,7 +213,7 @@ async function assertWikiDir(wikiRoot: string): Promise<void> {
     }
   } catch {
     throw new Error(
-      `Wiki directory not found: ${wikiRoot}. Run \`openwiki --init\` first, or pass a path.`,
+      `Wiki directory not found: ${wikiRoot}. Run \`cl-openwiki --init\` first, or pass a path.`,
     );
   }
 }
@@ -280,7 +280,7 @@ function openBrowser(url: string): void {
  * Print the startup banner: where the wiki lives, the URL, and how to stop.
  */
 function printBanner(wikiRoot: string, url: string): void {
-  process.stdout.write(`\n  OpenWiki visualizer\n`);
+  process.stdout.write(`\n  cl-openwiki visualizer\n`);
   process.stdout.write(`  wiki:  ${wikiRoot}\n`);
   process.stdout.write(`  open:  \x1b[36m${url}\x1b[0m\n`);
   process.stdout.write(

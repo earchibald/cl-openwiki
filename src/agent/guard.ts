@@ -111,11 +111,11 @@ function check(
 }
 
 /** A boundary decision, before it is shaped for the hook protocol. */
-type PermissionResult =
+export type PermissionResult =
   { behavior: "allow" } | { behavior: "deny"; message: string };
 
 /** Renders a decision as a PreToolUse hook result. */
-function toHookOutput(result: PermissionResult): HookJSONOutput {
+export function toHookOutput(result: PermissionResult): HookJSONOutput {
   if (result.behavior === "allow") {
     return {
       hookSpecificOutput: {

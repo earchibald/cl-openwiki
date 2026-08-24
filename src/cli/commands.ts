@@ -220,7 +220,7 @@ Usage
 
 Commands
   code                  Run for the current repository, writing docs under openwiki/.
-  personal              Run over the local personal wiki in ~/.cl-openwiki/wiki.
+  personal              Run over the local personal wiki in ~/.openwiki/wiki.
   visualize [path]      Serve a live graph and reader, or export a static graph.
 
 Options
