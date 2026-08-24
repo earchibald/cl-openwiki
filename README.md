@@ -150,11 +150,19 @@ npm version patch && git push --follow-tags
 
 `.github/workflows/release.yml` refuses a tag that disagrees with
 `package.json`, runs the tests, builds the artifact, signs a provenance
-attestation, and creates the release. It then rewrites the `url` and `sha256`
-lines of `Formula/cl-openwiki.rb` in
-[earchibald/homebrew-tap](https://github.com/earchibald/homebrew-tap), which
-needs a `HOMEBREW_TAP_TOKEN` secret with write access to that repository. Absent
-the secret, the release still publishes and the formula is bumped by hand.
+attestation, and creates the release.
+
+The Homebrew formula is bumped from the other side.
+[earchibald/homebrew-tap](https://github.com/earchibald/homebrew-tap) runs its
+own `bump-formulae` workflow, which reads the latest release here, verifies the
+attestation, and rewrites the formula's `url` and `sha256`. Keeping the bump
+there lets it use that repository's own `GITHUB_TOKEN`, so no personal access
+token needs standing write access to the tap. It runs daily; to bump right
+after a release:
+
+```sh
+gh workflow run bump-formulae.yml -R earchibald/homebrew-tap
+```
 
 ## License
 
