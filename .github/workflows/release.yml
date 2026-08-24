@@ -1,0 +1,210 @@
+name: Release
+
+# Publishes one release artifact: the self-contained runtime tarball that the
+# Homebrew formula installs. Everything else a release could carry — source
+# archives, per-platform binaries, npm-shaped packages — is not needed, so it
+# is not built. (GitHub attaches its own auto-generated source archives to
+# every release; those are not ours and the formula never points at them.)
+#
+# Push a version tag to publish:
+#
+#   npm version patch && git push --follow-tags
+#
+# The tag must match the version in package.json, and the tests must pass,
+# before anything is uploaded.
+#
+# Every `run:` block below reads its inputs from `env:` rather than
+# interpolating `${{ }}` into the script, so no value can be parsed as shell.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and verify the artifact without publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and upload its assets
+      id-token: write # sign the build provenance attestation
+      attestations: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tarball: ${{ steps.artifact.outputs.tarball }}
+      sha256: ${{ steps.artifact.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      # A tag that disagrees with package.json produces a release whose CLI
+      # reports a different version than its own tag. Fail before building.
+      - name: Resolve and check the version
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::tag $REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+          echo "Releasing cl-openwiki $version"
+
+      - name: Install toolchain
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Package the runtime artifact
+        id: artifact
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node scripts/build-release-artifact.mjs
+          tarball="release/cl-openwiki-$VERSION.tar.gz"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(cut -d' ' -f1 < "$tarball.sha256")" >> "$GITHUB_OUTPUT"
+
+      # Binds the tarball to this workflow, repository, and commit. Anyone can
+      # check it with:  gh attestation verify <tarball> -R <owner>/<repo>
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ${{ steps.artifact.outputs.tarball }}
+
+      - name: Publish the release
+        if: github.ref_type == 'tag' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TARBALL: ${{ steps.artifact.outputs.tarball }}
+          SHA256: ${{ steps.artifact.outputs.sha256 }}
+        run: |
+          cat > notes.md <<EOF
+          ## Install
+
+          \`\`\`sh
+          brew install earchibald/tap/cl-openwiki
+          \`\`\`
+
+          ## Artifact
+
+          \`cl-openwiki-${VERSION}.tar.gz\` is the whole release: the compiled
+          CLI, its bundled skills, and its production dependency tree.
+          Installing it needs no build step and no network access.
+
+          | | |
+          |---|---|
+          | sha256 | \`${SHA256}\` |
+          | commit | \`${COMMIT}\` |
+
+          Verify the build provenance:
+
+          \`\`\`sh
+          gh attestation verify cl-openwiki-${VERSION}.tar.gz -R ${REPO}
+          \`\`\`
+          EOF
+
+          gh release create "v$VERSION" \
+            --title "v$VERSION" \
+            --notes-file notes.md \
+            "$TARBALL" "$TARBALL.sha256"
+
+      - name: Summarize
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          TARBALL: ${{ steps.artifact.outputs.tarball }}
+          SHA256: ${{ steps.artifact.outputs.sha256 }}
+        run: |
+          {
+            echo "### cl-openwiki $VERSION"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| artifact | \`$(basename "$TARBALL")\` |"
+            echo "| size | $(du -h "$TARBALL" | cut -f1) |"
+            echo "| sha256 | \`$SHA256\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  tap:
+    name: Bump the Homebrew formula
+    needs: release
+    if: github.ref_type == 'tag' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    steps:
+      # GITHUB_TOKEN cannot write to another repository, so the bump needs a
+      # token with `contents: write` on earchibald/homebrew-tap. Without it the
+      # release still succeeds and the formula is bumped by hand.
+      - name: Check for the tap token
+        id: token
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -n "$TAP_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set; bump Formula/cl-openwiki.rb by hand."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'true'
+        with:
+          repository: earchibald/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Rewrite the formula's pinned release
+        if: steps.token.outputs.present == 'true'
+        env:
+          REPO: ${{ github.repository }}
+          VERSION: ${{ needs.release.outputs.version }}
+          SHA256: ${{ needs.release.outputs.sha256 }}
+        working-directory: tap
+        run: |
+          formula="Formula/cl-openwiki.rb"
+          url="https://github.com/${REPO}/releases/download/v${VERSION}/cl-openwiki-${VERSION}.tar.gz"
+
+          # Only the two pinned lines change. Anything else in the formula is
+          # hand-maintained and must survive the bump untouched.
+          URL="$url" perl -pi -e 's{^(\s*url\s+")[^"]*(")$}{$1 . $ENV{URL} . $2}e' "$formula"
+          perl -pi -e 's{^(\s*sha256\s+")[0-9a-f]{64}(")$}{$1 . $ENV{SHA256} . $2}e' "$formula"
+
+          grep -qF "$url" "$formula" || { echo "::error::url not rewritten"; exit 1; }
+          grep -qF "$SHA256" "$formula" || { echo "::error::sha256 not rewritten"; exit 1; }
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$formula"
+          if git diff --cached --quiet; then
+            echo "Formula already points at v${VERSION}."
+          else
+            git commit -m "cl-openwiki ${VERSION}"
+            git push
+          fi

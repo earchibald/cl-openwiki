@@ -21,6 +21,12 @@ deterministic OKF, Mermaid, and link passes.
 ## Install
 
 ```sh
+brew install earchibald/tap/cl-openwiki
+```
+
+Or from npm:
+
+```sh
 npm install -g cl-openwiki
 ```
 
@@ -115,6 +121,40 @@ Files under `src/agent/prompts/`, `src/okf/`, `src/mermaid/`, `src/visualize/`,
 from OpenWiki with only import rewrites. Re-syncing is a copy plus the import
 fix. Every runtime difference lives in `src/agent/adapt.ts`, which rewrites
 DeepAgents tool names and virtual filesystem paths into Claude Code's real ones.
+
+## Releasing
+
+A release publishes one artifact: `cl-openwiki-<version>.tar.gz`, holding the
+compiled CLI, its bundled skills, and its production dependency tree. Installing
+it needs no build step and no network access. Nothing else is built — no source
+archives, no per-platform binaries. (GitHub attaches its own auto-generated
+source archives to every release; the Homebrew formula never points at them.)
+
+Build and check the artifact locally, without publishing:
+
+```sh
+npm run build
+node scripts/build-release-artifact.mjs
+```
+
+The script installs production dependencies from the lockfile, drops the
+declaration files and source maps that only a TypeScript consumer reads,
+normalizes file metadata so a rebuild is stable, then unpacks the result and
+runs it to prove it starts.
+
+Publish by pushing a version tag:
+
+```sh
+npm version patch && git push --follow-tags
+```
+
+`.github/workflows/release.yml` refuses a tag that disagrees with
+`package.json`, runs the tests, builds the artifact, signs a provenance
+attestation, and creates the release. It then rewrites the `url` and `sha256`
+lines of `Formula/cl-openwiki.rb` in
+[earchibald/homebrew-tap](https://github.com/earchibald/homebrew-tap), which
+needs a `HOMEBREW_TAP_TOKEN` secret with write access to that repository. Absent
+the secret, the release still publishes and the formula is bumped by hand.
 
 ## License
 
