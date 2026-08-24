@@ -109,10 +109,17 @@ input.search::placeholder { color:var(--muted); }
 .icon-btn {
   display:inline-flex; align-items:center; justify-content:center;
   width:36px; height:36px; border-radius:8px; cursor:pointer;
+  font:inherit; font-size:15px; line-height:1; padding:0;
   border:1px solid var(--edge); background:var(--bg); color:var(--text);
-  transition:border-color .15s ease, color .15s ease;
+  transition:border-color .15s ease, color .15s ease, background .15s ease;
 }
 .icon-btn:hover { border-color:var(--lc-blue); color:var(--lc-blue); }
+.icon-btn:focus-visible { outline:2px solid var(--lc-blue); outline-offset:2px; }
+/* Pressed-in look while the map is showing, so the button reads as a toggle. */
+.icon-btn[aria-pressed="true"] { color:var(--lc-blue); border-color:color-mix(in srgb, var(--lc-blue) 55%, var(--edge)); background:color-mix(in srgb, var(--lc-blue) 12%, var(--bg)); }
+.map-icon { width:18px; height:18px; display:block; }
+.map-icon .slash { display:none; }
+body.map-hidden .map-icon .slash { display:inline; }
 .live-pill {
   display:inline-flex; align-items:center; gap:7px;
   font-size:11px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase;
@@ -123,11 +130,12 @@ input.search::placeholder { color:var(--muted); }
 .live-dot { width:7px; height:7px; border-radius:50%; background:currentColor; animation:pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
 
-/* Main split */
-.main { flex:1; display:flex; min-height:0; }
+/* Main split. The two column widths are custom properties so the drag handles
+   can rewrite them; the map column takes whatever is left over. */
+.main { flex:1; display:flex; min-height:0; --sidebar-w:236px; --detail-w:42%; }
 /* Left index: the whole wiki as a browsable, always-visible list. */
 .sidebar {
-  width:236px; flex:0 0 auto; border-right:1px solid var(--edge);
+  width:var(--sidebar-w); flex:0 0 auto; border-right:1px solid var(--edge);
   background:var(--panel); overflow-y:auto; padding:20px 14px;
 }
 .sidebar::-webkit-scrollbar { width:10px; }
@@ -145,14 +153,37 @@ input.search::placeholder { color:var(--muted); }
 .nav-item.hidden { display:none; }
 .nav-item .dot { width:7px; height:7px; border-radius:50%; flex:0 0 auto; }
 .nav-item .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* The map column: the canvas plus its overlays, so both hide together and the
+   overlays anchor to the canvas instead of the window. */
+.graph-wrap { flex:1 1 auto; min-width:0; position:relative; display:flex; }
 #graph { flex:1; min-width:0; position:relative; overflow:hidden; background:radial-gradient(120% 120% at 30% 10%, color-mix(in srgb, var(--graph-bg) 92%, var(--lc-blue) 8%), var(--graph-bg)); }
 .detail {
-  flex:1 1 0; min-width:0; border-left:1px solid var(--edge);
+  flex:0 0 auto; width:var(--detail-w); min-width:0;
+  border-left:1px solid var(--edge);
   background:var(--panel); overflow-y:auto; padding:40px 48px;
   position:relative; z-index:2;
 }
 .detail::-webkit-scrollbar { width:10px; }
 .detail::-webkit-scrollbar-thumb { background:var(--edge); border-radius:8px; }
+
+/* Map hidden: the reader takes the freed space. The index keeps its width. */
+body.map-hidden .graph-wrap,
+body.map-hidden #rz-detail { display:none; }
+body.map-hidden .detail { flex:1 1 auto; width:auto; border-left:none; }
+
+/* Column drag handles. Zero net width (the 6px grab strip is cancelled by the
+   negative margins), so they sit on the existing 1px borders and obscure nothing. */
+.resizer {
+  flex:0 0 6px; margin:0 -3px; position:relative; z-index:6;
+  cursor:col-resize; touch-action:none; background:none; border:none; padding:0;
+}
+.resizer::after {
+  content:""; position:absolute; top:0; bottom:0; left:2px; right:2px;
+  border-radius:2px; background:transparent; transition:background .15s ease;
+}
+.resizer:hover::after, .resizer.dragging::after { background:var(--lc-blue); }
+.resizer:focus-visible::after { background:var(--lc-blue); }
+body.resizing { cursor:col-resize; user-select:none; }
 
 /* Legend */
 .legend {
@@ -246,13 +277,29 @@ hr.rule { border:none; border-top:1px solid var(--edge); margin:22px 0; }
   </div>
   <div class="spacer"></div>
   <div class="${liveClass}" id="live"><span class="live-dot"></span><span id="live-text">${liveStatus}</span></div>
-  <div class="icon-btn" id="theme" title="Toggle theme">◐</div>
+  <button type="button" class="icon-btn" id="map-toggle" aria-pressed="true" aria-controls="graph-wrap" aria-label="Hide the map. The page text expands to fill it." title="Hide the map. The page text expands to fill it.">
+    <svg class="map-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" focusable="false">
+      <path d="M6.6 5.6 13.4 5.6M5.6 7.6 8.9 13.1M14.4 7.6 11.1 13.1"/>
+      <circle cx="4.4" cy="5.6" r="2.3" fill="currentColor" stroke="none"/>
+      <circle cx="15.6" cy="5.6" r="2.3" fill="currentColor" stroke="none"/>
+      <circle cx="10" cy="15" r="2.3" fill="currentColor" stroke="none"/>
+      <g class="slash">
+        <path d="M3.2 16.8 16.8 3.2" stroke="var(--bg)" stroke-width="3.4"/>
+        <path d="M3.2 16.8 16.8 3.2"/>
+      </g>
+    </svg>
+  </button>
+  <button type="button" class="icon-btn" id="theme" title="Toggle theme" aria-label="Toggle theme">◐</button>
 </div>
-<div class="main">
+<div class="main" id="main">
   <nav class="sidebar" id="sidebar"></nav>
-  <div id="graph"></div>
-  <div class="legend" id="legend"></div>
-  <div class="graph-hint" id="hint"><b>Drag</b> to pan · <b>Scroll</b> to zoom · <b>Click</b> a node to read</div>
+  <div class="resizer" id="rz-index" role="separator" aria-orientation="vertical" title="Drag to resize the index. Double-click to reset."></div>
+  <div class="graph-wrap" id="graph-wrap">
+    <div id="graph"></div>
+    <div class="legend" id="legend"></div>
+    <div class="graph-hint" id="hint"><b>Drag</b> to pan · <b>Scroll</b> to zoom · <b>Click</b> a node to read</div>
+  </div>
+  <div class="resizer" id="rz-detail" role="separator" aria-orientation="vertical" title="Drag to resize the page text. Double-click to reset."></div>
   <div class="detail" id="detail">
     <div class="empty">
       <svg class="lc-logo-mark" viewBox="0 0 489 489" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M153.197 324.988C181.918 296.266 198.063 257.269 198.063 216.654C198.063 176.039 181.904 137.042 153.197 108.32L44.866 0C16.159 28.7218 0 67.7192 0 108.334C0 148.949 16.159 187.946 44.866 216.668L153.183 324.988H153.197Z"/><path d="M379.871 335.012C351.164 306.304 312.153 290.145 271.554 290.145C230.954 290.145 191.944 306.304 163.223 335.012L271.554 443.346C300.261 472.054 339.271 488.213 379.885 488.213C420.498 488.213 459.495 472.054 488.215 443.346L379.885 335.012H379.871Z"/><path d="M45.13 443.096C73.8509 471.804 112.847 487.963 153.461 487.963V334.762H0.25C0.263942 375.377 16.409 414.374 45.13 443.096Z"/><path d="M421.695 174.84C392.974 146.132 353.978 129.959 313.35 129.973C272.737 129.973 233.74 146.132 205.02 174.854L313.35 283.188L421.695 174.84Z"/></svg>

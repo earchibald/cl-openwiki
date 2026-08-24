@@ -533,8 +533,12 @@ function initGraph(): void {
 
   // Pin the canvas to its column. Without this, force-graph falls back to the
   // window width and centres the graph behind the reader/index panels.
+  // A hidden map measures 0x0. Feeding that to force-graph resets its camera, so
+  // skip those frames and let the next real measurement restore the size.
   const fitSize = (): void => {
-    if (G) G.width(container.clientWidth).height(container.clientHeight);
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (G && w > 0 && h > 0) G.width(w).height(h);
   };
   fitSize();
   new ResizeObserver(fitSize).observe(container);
@@ -773,6 +777,122 @@ function toggleTheme(): void {
   if (current) renderReader(current);
 }
 
+// --- Layout: map visibility and column sizing -------------------------------
+
+/**
+ * Smallest useful width, in pixels, for each resizable column.
+ */
+const MIN_INDEX = 170;
+const MIN_MAP = 220;
+const MIN_READER = 300;
+
+/**
+ * Default column widths, restored when a drag handle is double-clicked.
+ */
+const DEFAULT_INDEX = "236px";
+const DEFAULT_READER = "42%";
+
+/**
+ * Clamp a value into an inclusive range, tolerating an inverted range on very
+ * narrow windows by preferring the low bound.
+ */
+const clamp = (value: number, lo: number, hi: number): number =>
+  Math.min(Math.max(value, lo), Math.max(lo, hi));
+
+/**
+ * Show or hide the graph map. Hiding it gives the freed width to the reader,
+ * never to the index, and takes the map's legend and hint away with it.
+ */
+function setMapVisible(visible: boolean): void {
+  document.body.classList.toggle("map-hidden", !visible);
+  const btn = $("#map-toggle");
+  const label = visible
+    ? "Hide the map. The page text expands to fill it."
+    : "Show the map. The graph returns beside the page.";
+  btn.setAttribute("aria-pressed", String(visible));
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+}
+
+/**
+ * Whether the graph map is currently on screen.
+ */
+const mapVisible = (): boolean =>
+  !document.body.classList.contains("map-hidden");
+
+/**
+ * Wire one column drag handle. `apply` receives the pointer's x position and the
+ * split's bounding box, and writes the width property it owns.
+ */
+function installResizer(
+  selector: string,
+  apply: (clientX: number, bounds: DOMRect) => void,
+  reset: () => void,
+): void {
+  const el = $(selector);
+  let dragging = false;
+
+  el.addEventListener("pointerdown", (e: PointerEvent) => {
+    e.preventDefault();
+    dragging = true;
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    document.body.classList.add("resizing");
+  });
+  el.addEventListener("pointermove", (e: PointerEvent) => {
+    if (!dragging) return;
+    apply(e.clientX, $("#main").getBoundingClientRect());
+  });
+  const end = (e: PointerEvent): void => {
+    if (!dragging) return;
+    dragging = false;
+    if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+    el.classList.remove("dragging");
+    document.body.classList.remove("resizing");
+  };
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+  el.addEventListener("dblclick", reset);
+}
+
+/**
+ * Make both column separators draggable. Widths live as custom properties on
+ * the split container, so the CSS keeps ownership of the default layout.
+ */
+function installResizers(): void {
+  const main = $("#main");
+  const setWidth = (name: string, px: number): void =>
+    main.style.setProperty(name, `${Math.round(px)}px`);
+
+  installResizer(
+    "#rz-index",
+    (x, bounds) => {
+      const rest = (mapVisible() ? MIN_MAP : 0) + MIN_READER;
+      setWidth(
+        "--sidebar-w",
+        clamp(x - bounds.left, MIN_INDEX, bounds.width - rest),
+      );
+    },
+    () => main.style.setProperty("--sidebar-w", DEFAULT_INDEX),
+  );
+
+  installResizer(
+    "#rz-detail",
+    (x, bounds) => {
+      const indexW = $("#sidebar").getBoundingClientRect().width;
+      setWidth(
+        "--detail-w",
+        clamp(
+          bounds.right - x,
+          MIN_READER,
+          bounds.width - indexW - MIN_MAP,
+        ),
+      );
+    },
+    () => main.style.setProperty("--detail-w", DEFAULT_READER),
+  );
+}
+
 // --- Data load and live reload ----------------------------------------------
 
 /**
@@ -884,8 +1004,11 @@ function connectSSE(): void {
 
 // --- Bootstrap --------------------------------------------------------------
 
-// Wire the theme toggle and load the graph. Only the live server supplies SSE reloads.
+// Wire the chrome and load the graph. Only the live server supplies SSE reloads.
 $("#theme").addEventListener("click", toggleTheme);
+$("#map-toggle").addEventListener("click", () => setMapVisible(!mapVisible()));
+setMapVisible(true);
+installResizers();
 mermaid.initialize({ startOnLoad: false, theme: "dark" });
 marked.setOptions({ breaks: false, gfm: true });
 void load(true).then(() => {
