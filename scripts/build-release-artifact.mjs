@@ -241,18 +241,40 @@ function writeTarball(stagingDir, prefix, outFile) {
     ? ["--uid", "0", "--gid", "0"]
     : ["--owner=0", "--group=0"];
 
-  execFileSync(
-    "sh",
-    [
-      "-c",
-      // The member list arrives on fd 3 so stdout stays free for the tar stream.
-      `tar --format=ustar ${ownership.join(" ")} --numeric-owner ` +
-        `--no-recursion -cf - -T /dev/fd/3 3<&0 | gzip -9n > "$1"`,
-      "sh",
-      outFile,
-    ],
-    { cwd: parent, input: `${members.join("\n")}\n` },
-  );
+  // The list goes to a real file rather than down a pipe: `tar -T` reopens the
+  // path it is given, and a pipe's /dev/fd entry cannot be reopened on Linux.
+  // It sits beside the staging tree, not inside it, so it is not archived.
+  const listFile = path.join(parent, "members.txt");
+  writeFileSync(listFile, `${members.join("\n")}\n`);
+
+  // tar and gzip run as separate steps rather than a pipeline, so a failure in
+  // either one surfaces as a non-zero exit instead of being masked by the exit
+  // code of the last stage.
+  const rawTar = path.join(parent, "artifact.tar");
+  try {
+    run(
+      "tar",
+      [
+        "--format=ustar",
+        ...ownership,
+        "--numeric-owner",
+        "--no-recursion",
+        "-cf",
+        rawTar,
+        "-T",
+        listFile,
+      ],
+      parent,
+    );
+    // -n keeps gzip from stamping its own timestamp into the stream.
+    execFileSync("sh", ["-c", 'gzip -9nc "$1" > "$2"', "sh", rawTar, outFile], {
+      cwd: parent,
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+  } finally {
+    rmSync(listFile, { force: true });
+    rmSync(rawTar, { force: true });
+  }
 }
 
 /**
